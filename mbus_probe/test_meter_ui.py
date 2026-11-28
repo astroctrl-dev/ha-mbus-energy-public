@@ -35,7 +35,7 @@ class PresentationTests(unittest.TestCase):
             page = render_page(language)
             self.assertIn('<html lang="' + language + '">', page)
             self.assertIn("<h1>" + title + "</h1>", page)
-            for route in ("/api/meters", "/api/history", "/api/clock", "/api/scan",
+            for route in ("/api/meters", "/api/history", "/api/clock", "/api/address_search",
                           "/api/select", "/api/remove", "/api/export.xlsx"):
                 self.assertIn("'" + route + "'", page)
             self.assertIn("confirm:true", page)
@@ -222,3 +222,150 @@ assert.equal(calls.length,1);
             self.assertTrue(address_recovery_history_blocked(history))
             history.blocked.clear()
             self.assertFalse(address_recovery_history_blocked(history))
+
+
+class CommonDiscoveryPresentationTests(unittest.TestCase):
+    def test_common_map_precedes_both_instrument_lists(self):
+        page = render_page("en-GB")
+        self.assertLess(page.index('id="common-results"'), page.index('id="available"'))
+        self.assertLess(page.index('id="common-results"'), page.index('id="selected"'))
+        self.assertIn("for(let n=0;n<=250;n++)", page)
+        self.assertIn("styleCommonMeterHeader(header,item,name===\'selected\')", page)
+        self.assertIn("styleAddressChoice(cell,commonChoice(row))", page)
+        self.assertIn("if (state.address_change_enabled) {", page)
+        self.assertIn("document.getElementById('scan').onclick = ()=>commonAction()", page)
+
+    def test_common_palette_and_javascript_syntax(self):
+        import shutil
+        import subprocess
+        if not shutil.which("node"):
+            self.skipTest("Node required")
+        for language in LANGUAGES:
+            page = render_page(language)
+            script = page.split("<script>", 1)[1].split("</script>", 1)[0]
+            result = subprocess.run(["node","--check","-"],input=script,
+                text=True,capture_output=True,timeout=10)
+            self.assertEqual(result.returncode,0,result.stderr)
+        page = render_page("en-GB")
+        js = page[page.index("function commonChoice("):page.index("function commonRow(")]
+        checks = """
+const assert=require('node:assert/strict');
+assert.equal(commonChoice({status:'occupied',instrument:{}}).bg,'#bfdbfe');
+assert.equal(commonChoice({status:'occupied',verified_meter_id:'01234567'}).bg,'#bfdbfe');
+assert.equal(commonChoice({status:'occupied'}).bg,'#fef3c7');
+assert.equal(commonChoice({status:'occupied_multiple'}).bg,'#fef3c7');
+assert.equal(commonChoice({status:'no_response'}).bg,'#dcfce7');
+assert.equal(commonChoice({status:'recheck_required'}).bg,'#fee2e2');
+assert.equal(commonChoice(undefined).bg,'#f1f5f9');
+assert.equal(commonChoice({status:'ambiguous'}).bg,'#fee2e2');
+assert.equal(commonChoice({status:'ambiguous',identity_conflict:true}).bg,'#fef3c7');
+"""
+        result = subprocess.run(["node","-"],input=js+checks,text=True,capture_output=True,timeout=10)
+        self.assertEqual(result.returncode,0,result.stderr)
+
+    def test_enabled_outline_independent_of_status_and_registry_refresh(self):
+        import shutil
+        import subprocess
+        if not shutil.which("node"):
+            self.skipTest("Node required")
+        page=render_page("en-GB")
+        js=page[page.index("function markEnabled("):page.index("function commonRow(")]
+        checks=r"""
+const assert=require('node:assert/strict');
+for(const row of [undefined,{status:'occupied',verified_meter_id:'01234567'},
+ {status:'no_response'},{status:'occupied_multiple'},{status:'failed'},
+ {status:'recheck_required'}]){
+  const el={style:{backgroundColor:commonChoice(row).bg},dataset:{}};
+  const before=el.style.backgroundColor;
+  markEnabled(el,true);
+  assert.equal(el.style.border,'3px solid #166534');
+  assert.equal(el.dataset.enabled,'true');
+  assert.equal(el.style.backgroundColor,before);
+  markEnabled(el,false);
+  assert.equal(el.style.border,'');
+  assert.equal(el.dataset.enabled,'false');
+  assert.equal(el.style.backgroundColor,before);
+}
+"""
+        result=subprocess.run(["node","-"],input=js+checks,text=True,capture_output=True,timeout=10)
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertIn("markEnabled(cell,registered.length>0)",page)
+        self.assertIn("markEnabled(header,enabled)",page)
+        self.assertIn("JSON.stringify([rows,Array.from(commonSelected.entries())])",page)
+        self.assertIn("updateCommonSelected(state.selected)",page)
+        self.assertIn('border:3px solid #166534',page)
+
+    def test_dynamic_common_map_and_header_refresh(self):
+        import shutil
+        import subprocess
+        if not shutil.which("node"):
+            self.skipTest("Node required")
+        page=render_page("en-GB")
+        js=page[page.index("let commonView="):page.index("async function commonAction(")]
+        prelude=r"""
+const assert=require('node:assert/strict');
+class Element {
+ constructor(){this.style={};this.dataset={};this.children=[];}
+ append(el){this.children.push(el);}
+ replaceChildren(){this.children=[];}
+ setAttribute(k,v){this[k]=v;}
+}
+const elements=new Map();
+const document={getElementById(id){if(!elements.has(id))elements.set(id,new Element());return elements.get(id);}};
+const button=(label,onclick,disabled)=>Object.assign(new Element(),{label,onclick,disabled});
+const addressFormat=n=>String(n).padStart(3,'0');
+const addressLabels={pending:'Not scanned',occupied:'Occupied',no_response:'No response'};
+const styleAddressChoice=(el,c)=>{el.style.backgroundColor=c.bg;el.style.color=c.fg;};
+let addressJob=null,lastLists='',addressChangeBusy=false,quarantineRecoveryPending=false,quarantineRows=[];
+"""
+        checks=r"""
+commonEnabled=true;
+const grid=()=>document.getElementById('common-results').children;
+const header=new Element();
+const selected={meter_id:'01234567',address:0};
+updateCommonSelected([selected]);
+renderCommonDiscovery(null);
+assert.equal(grid().length,251);
+assert.equal(grid()[0].style.border,'3px solid #166534');
+assert.equal(grid()[0].style.backgroundColor,'#f1f5f9');
+assert.equal(grid()[1].style.border,'');
+assert.equal(document.getElementById('scan').disabled,false);
+addressJob={meter_id:null,total:251,status:'running',fast:true,results:[]};
+renderCommonDiscovery(addressJob);
+assert.equal(document.getElementById('scan').disabled,true);
+assert.equal(document.getElementById('common-stop').disabled,false);
+for(const [row,color] of [
+ [{status:'occupied',verified_meter_id:'01234567'},'#bfdbfe'],
+ [{status:'no_response'},'#dcfce7'],
+ [{status:'ambiguous'},'#fee2e2'],
+ [{status:'ambiguous',identity_conflict:true},'#fef3c7'],
+ [{status:'failed'},'#fee2e2'],
+ [{status:'no_response',registered_conflict:true},'#fef3c7']]){
+ addressJob.results=[{address:0,...row}];
+ renderCommonDiscovery(addressJob);
+ styleCommonMeterHeader(header,selected,true);
+ assert.equal(grid()[0].style.backgroundColor,color);
+ assert.equal(header.style.backgroundColor,color);
+ assert.equal(header.style.border,'3px solid #166534');
+ assert.equal(grid()[0].style.border,'3px solid #166534');
+}
+addressJob.status='cancelled';addressJob.can_resume=true;
+renderCommonDiscovery(addressJob);
+assert.equal(document.getElementById('common-resume').disabled,false);
+assert.equal(document.getElementById('common-stop').disabled,true);
+updateCommonSelected([]);
+renderCommonDiscovery(addressJob);
+styleCommonMeterHeader(header,selected,false);
+assert.equal(grid()[0].style.border,'');
+assert.equal(header.style.border,'');
+updateCommonSelected([selected,{meter_id:'23456789',address:0}]);
+addressJob.status='invalidated';
+renderCommonDiscovery(addressJob);
+styleCommonMeterHeader(header,selected,true);
+assert.equal(grid()[0].style.backgroundColor,'#f1f5f9');
+assert.equal(header.style.backgroundColor,'#f1f5f9');
+assert.equal(grid()[0].style.border,'3px solid #166534');
+assert.match(grid()[0].title,/01234567, 23456789/);
+"""
+        result=subprocess.run(["node","-"],input=prelude+js+checks,text=True,capture_output=True,timeout=10)
+        self.assertEqual(result.returncode,0,result.stderr)
