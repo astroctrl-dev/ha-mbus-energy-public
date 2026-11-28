@@ -1,3 +1,13 @@
+## v3.1.0-beta.1
+
+- Unify instrument discovery and primary-address visualization in a single read-only search, with Standard and Fast scan, Stop and Resume, and final checks of registered instruments.
+- Show identified, silent, conflicting, unresolved and unchecked addresses with consistent map and instrument-header colors. A dark green outline independently marks enabled instruments.
+- Preserve completed scan observations after supported Add/Remove operations; invalidate incompatible registry contexts. Screen both initial and recheck identities for duplicate-address evidence before offering instruments for Add.
+- Route the legacy scan endpoint through the same production search job and shared bus guard.
+- Hide new protocol diagnostic controls; retain recovery of existing diagnostic guards and private evidence export. No physical primary-address mutation or new secondary diagnostic session is enabled.
+- Development verification: 616 automated tests passed on the independently reviewed application candidate, including simulated first installation, HTTP Add, ordinary polling after the final 60-second guard and MQTT publication. Versioned candidate verification is tracked separately.
+- Controlled beta: actual hardware, multi-meter electrical collisions, Home Assistant upgrade, browser rendering and broker acceptance remain to be verified. Back up data and settings; rollback to stable v3.0.0 only with no unresolved safety state.
+
 ## v3.0.0
 
 - Preserve primary address search, Fast scan, result colors and read-only destination checks from beta.10.

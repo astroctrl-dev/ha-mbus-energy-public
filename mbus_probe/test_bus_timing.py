@@ -214,3 +214,84 @@ class SlotToleranceTests(unittest.TestCase):
             gate.write(Serial(),b"two")
             self.assertGreater(starts[1]-starts[0],60.)
             self.assertAlmostEqual(starts[1]-starts[0],60.05)
+
+
+class PersistenceFailureTests(unittest.TestCase):
+    def test_failed_durable_record_blocks_all_further_transmissions(self):
+        from unittest.mock import Mock, patch
+        from bus_timing import AddressSafetyBlocked
+        for after_tx in (False,True):
+            with self.subTest(after_tx=after_tx), tempfile.TemporaryDirectory() as root:
+                now=[0.]
+                gate=BusTiming(Path(root)/"last",lambda:now[0],lambda:now[0],
+                    lambda d:now.__setitem__(0,now[0]+d),boot_id="test")
+                serial=Mock()
+                serial.write.side_effect=len
+                original=gate._write_resume_record
+                def persist(completed):
+                    if (completed is not None)==after_tx:
+                        raise OSError("storage unavailable")
+                    original(completed)
+                with patch.object(gate,"_write_resume_record",side_effect=persist):
+                    with self.assertRaises(OSError):
+                        gate.write(serial,b"poll")
+                self.assertEqual(serial.write.call_count,int(after_tx))
+                self.assertTrue(gate.persistence_failed)
+                now[0]+=120
+                self.assertFalse(gate.ready())
+                with self.assertRaises(AddressSafetyBlocked):
+                    gate.write(serial,b"poll")
+                self.assertEqual(serial.write.call_count,int(after_tx))
+
+
+class NormalToScanTests(unittest.TestCase):
+    def test_verified_normal_to_experimental_scan_only(self):
+        from unittest.mock import Mock
+        with tempfile.TemporaryDirectory() as root:
+            now=[0.]
+            gate=BusTiming(Path(root)/"last",lambda:now[0],lambda:now[0],
+                lambda d:now.__setitem__(0,now[0]+d))
+            serial=Mock()
+            serial.write.side_effect=len
+            serial.in_waiting=0
+            body=bytes.fromhex("08 00 72 67 45 23 01 A7 32 04 04 00 00 00 00")
+            raw=bytes((0x68,len(body),len(body),0x68))+body+bytes((sum(body)&255,0x16))
+            gate.write(serial,bytes.fromhex("10 5b 00 5b 16"),normal_address=0,defer_completion=True)
+            now[0]+=1
+            gate.complete_normal_read(0,raw,"01234567")
+            gate.write_primary_probe(serial,bytes.fromhex("10 5b 01 5c 16"),interval=.2,quiet=.01,scan_transition=True)
+            self.assertAlmostEqual(now[0],61.01)
+            gate.complete_primary_probe(1,b"")
+            gate.write_primary_probe(serial,bytes.fromhex("10 5b 00 5b 16"),interval=.2,quiet=.01,scan_transition=True)
+            self.assertGreaterEqual(now[0],121)
+
+    def test_unverified_normal_keeps_global_guard(self):
+        from unittest.mock import Mock
+        with tempfile.TemporaryDirectory() as root:
+            now=[0.]
+            gate=BusTiming(Path(root)/"last",lambda:now[0],lambda:now[0],
+                lambda d:now.__setitem__(0,now[0]+d))
+            serial=Mock()
+            serial.write.side_effect=len
+            serial.in_waiting=0
+            gate.write(serial,bytes.fromhex("10 5b 00 5b 16"),normal_address=0,defer_completion=True)
+            now[0]+=1
+            gate.complete_normal_read(0,b"","01234567")
+            gate.write_primary_probe(serial,bytes.fromhex("10 5b 01 5c 16"),interval=.2,quiet=.01,scan_transition=True)
+            self.assertEqual(now[0],121)
+
+    def test_final_probe_waits_only_remaining_known_address_interval(self):
+        from unittest.mock import Mock
+        with tempfile.TemporaryDirectory() as root:
+            now=[0.]
+            gate=BusTiming(Path(root)/"last",lambda:now[0],lambda:now[0],lambda d:now.__setitem__(0,now[0]+d))
+            serial=Mock();serial.write.side_effect=len;serial.in_waiting=0
+            body=bytes.fromhex("08 00 72 67 45 23 01 A7 32 04 04 00 00 00 00")
+            raw=bytes((0x68,len(body),len(body),0x68))+body+bytes((sum(body)&255,0x16))
+            zero=bytes.fromhex("10 5b 00 5b 16")
+            gate.write(serial,zero,normal_address=0,defer_completion=True)
+            now[0]+=1;gate.complete_normal_read(0,raw,"01234567")
+            gate.write_primary_probe(serial,bytes.fromhex("10 5b 01 5c 16"),interval=.2,quiet=.01,scan_transition=True)
+            now[0]+=50;gate.complete_primary_probe(1,b"")
+            gate.write_primary_probe(serial,zero,quiet=.01,defer_completion=True)
+            self.assertAlmostEqual(now[0],121.)

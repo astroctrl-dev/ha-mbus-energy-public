@@ -135,10 +135,24 @@ class AddressSearchJob:
         if context is not None and state["status"] not in ("running", "stopping"):
             if self.registry.lock.acquire(blocking=False):
                 try:
-                    same = context == dict(self.registry.selected)
+                    selected = dict(self.registry.selected)
+                    same = context == selected
+                    # Completed global results describe a physical observation,
+                    # not a proposed destination. Add/Remove alone must not
+                    # erase that evidence; a changed address or an unrelated
+                    # enrollment still invalidates the snapshot.
+                    observed = {(row["instrument"]["meter_id"], row["address"])
+                                for row in state["results"]
+                                if row.get("status") == "occupied" and row.get("instrument")}
+                    retain = (state["meter_id"] is None and not state.get("test")
+                              and bounds == (0, 250) and state["status"] == "completed"
+                              and all(context.get(k) == a for k, a in selected.items() if k in context)
+                              and all((k, a) in observed for k, a in selected.items() if k not in context))
                 finally:
                     self.registry.lock.release()
-                if not same:
+                if not same and retain:
+                    state["selection_changed"] = True
+                elif not same:
                     state.update(status="invalidated", results=[])
                 state["can_resume"] = (same and state["status"] == "cancelled"
                     and bounds == (0, 250) and (state.get('fast') is True and (state.get('phase')!='done' or len(state['results'])<state['total']) or len(state["results"]) < state["total"])
@@ -156,10 +170,16 @@ class AddressSearchJob:
         if first > last:
             raise ValueError("invalid address range")
         with self.registry.lock, self.lock:
-            if meter_id not in self.registry.selected:
-                raise ValueError("meter not selected")
-            if first == last and first == self.registry.selected[meter_id]:
-                raise ValueError("destination equals current address")
+            # A common full-range scan has no selected destination instrument.
+            # Keep instrument-specific and experimental test requests strict.
+            if meter_id is None:
+                if test or (first, last) != (0, 250) or not hasattr(self.transport, "observe_identity"):
+                    raise ValueError("global context requires production full search")
+            else:
+                if meter_id not in self.registry.selected:
+                    raise ValueError("meter not selected")
+                if first == last and first == self.registry.selected[meter_id]:
+                    raise ValueError("destination equals current address")
             if self.state["status"] in ("running", "stopping") or self.shutdown.is_set():
                 raise ValueError("search unavailable")
             if test:
@@ -187,12 +207,19 @@ class AddressSearchJob:
                               "total": last - first + 1, "fast":fast, "test":test}
             else:
                 raise ValueError("invalid resume flag")
+            if meter_id is None and hasattr(self.registry, "publish_common_discovery"):
+                self.registry.found = {}
+                self.registry.scan_status = "running"
+                self.registry.scan_progress = len(self.state["results"])
+                self.registry.scan_errors = []
             self.cancel.clear()
         try:
             threading.Thread(target=self._run, args=(meter_id, first, last), daemon=True).start()
         except RuntimeError:
-            with self.lock:
+            with self.registry.lock, self.lock:
                 self.state["status"] = "failed"
+                if meter_id is None and hasattr(self.registry, "publish_common_discovery"):
+                    self.registry.scan_status = "failed"
                 if test:
                     self.test_reservation.cancel(self._test_token, "scan_launch_failed")
             raise
@@ -290,5 +317,11 @@ class AddressSearchJob:
                 status="failed"
         with self.registry.lock, self.lock:
             self.state["status"] = status if self._context == dict(self.registry.selected) else "invalidated"
+            if meter_id is None and hasattr(self.registry, "publish_common_discovery"):
+                # Preserve duplicate evidence from the fast pass even if a
+                # conservative recheck no longer supplies a selectable identity.
+                evidence = list(self._fast_checkpoint.get("original", {}).values())
+                self.registry.publish_common_discovery(self.state["results"], self.state["status"],
+                                                       prior=evidence)
             if self.state["status"]=="completed":
                 self.state["phase"]="done"

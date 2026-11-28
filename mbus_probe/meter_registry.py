@@ -96,6 +96,54 @@ class MeterRegistry:
                 raise ValueError("ambiguous duplicate meter identity")
             self.found = {row["meter_id"]: dict(row) for row in rows}
 
+    def publish_common_discovery(self, rows, status, *, prior=()):
+        """Project final observations only; never change persisted selection."""
+        with self.lock:
+            self.found = {}
+            self.scan_status = status
+            self.scan_progress = len(rows)
+            self.scan_errors = []
+            if status != "completed":
+                return
+            candidates = {}
+            addresses = {}
+            for row in rows:
+                instrument = row.get("instrument")
+                if row.get("status") == "occupied" and instrument:
+                    key = instrument["meter_id"]
+                    candidates.setdefault(key, []).append((row, instrument))
+                    addresses.setdefault(key, set()).add(row["address"])
+                if row.get("registered_conflict") or (row.get("known_meter_count") and row.get("status") == "no_response") or row.get("status") in ("failed", "ambiguous", "occupied_multiple",
+                                        "current_address_conflict", "recheck_required") or (
+                        row.get("status") == "occupied" and not instrument
+                        and not row.get("verified_meter_id")):
+                    self.scan_errors.append({"address": row["address"], "reason": row["status"]})
+            for row in rows:
+                for identity in row.get("conflicting_identities", []):
+                    addresses.setdefault(identity["meter_id"], set()).add(row["address"])
+                if row.get("observed_meter_id"):
+                    addresses.setdefault(row["observed_meter_id"], set()).add(row["address"])
+            for row in prior:
+                instrument = row.get("instrument")
+                if instrument:
+                    addresses.setdefault(instrument["meter_id"], set()).add(row["address"])
+            for key, address in self.selected.items():
+                addresses.setdefault(key, set()).add(address)
+            duplicates = {key for key, seen in addresses.items() if len(seen) > 1}
+            for row in rows:
+                key = (row.get("instrument") or {}).get("meter_id") or row.get("verified_meter_id")
+                prior_conflict = any(row["address"] in addresses[k] for k in duplicates)
+                if key in duplicates or prior_conflict:
+                    row["status"] = "occupied_multiple"
+                    self.scan_errors.append({"address": row["address"], "reason": "duplicate_meter_id"})
+            for key, observations in candidates.items():
+                if key in duplicates or len(observations) != 1 or observations[0][0]["status"] != "occupied":
+                    continue
+                row, instrument = observations[0]
+                if (valid_id(key) and instrument["address"] == row["address"]
+                        and key not in self.selected and row["address"] not in self.selected.values()):
+                    self.found[key] = dict(instrument)
+
     def select(self, meter_id):
         with self.lock:
             if not valid_id(meter_id):

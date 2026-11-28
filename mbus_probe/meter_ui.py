@@ -6,7 +6,6 @@ from ui_translations import TRANSLATIONS, STATUS_TEXT
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from meter_discovery import scan_bus
 from operation_admission import OperationAdmission
 from analysis_export import load_samples, make_xlsx
 from history_controller import HistoryController, load_history, stored_archive_progress
@@ -21,11 +20,11 @@ from zoneinfo import ZoneInfo
 
 
 PAGE = r"""<!doctype html><html lang="no"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>M-Bus målere</title>
-<style>html,body{margin:0;min-height:100%;background:#f7f9fb;color:#17212b;font:16px/1.5 system-ui,-apple-system,sans-serif}main{max-width:720px;margin:0 auto;padding:20px 16px 40px}h1{font-size:1.5rem;line-height:1.2;margin:0 0 8px}h2{font-size:1.15rem;margin:24px 0 8px}p{margin:8px 0}button{min-height:44px;max-width:100%;border:1px solid #8a9aaa;border-radius:8px;background:#e8f1fa;color:#152b3e;padding:8px 14px;font:inherit;margin:4px 4px 4px 0}button:disabled{opacity:.55}button:focus-visible{outline:3px solid #1266ab}.table-wrap{overflow-x:auto;background:#fff;border:1px solid #d0d9e1;border-radius:8px}table{border-collapse:collapse;width:100%;font:inherit}th,td{text-align:left;padding:8px;border-bottom:1px solid #d0d9e1;white-space:nowrap}#status{background:#fff;border:1px solid #d0d9e1;border-radius:8px;padding:12px}.meter{background:#fff;border:1px solid #d0d9e1;border-radius:8px;padding:12px;margin:8px 0;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;overflow-wrap:anywhere}details{margin:12px 0}summary{cursor:pointer;font-weight:600;padding:8px 0}#error{color:#a12020;overflow-wrap:anywhere}.active-diagnostics{width:100%;border-top:1px solid #d0d9e1;padding-top:8px}.battery-line{display:flex;align-items:center;gap:10px}.battery-symbol{width:48px;height:23px;position:relative;border:2px solid currentColor;border-radius:4px;box-sizing:border-box;display:inline-flex;align-items:center;padding:2px}.battery-symbol:after{content:'';position:absolute;right:-6px;top:5px;width:4px;height:9px;background:currentColor;border-radius:1px}.battery-fill{height:100%;border-radius:1px;background:currentColor}.battery-normal{color:#207b43}.battery-normal .battery-fill{width:100%}.battery-pre-warning{color:#946500}.battery-pre-warning .battery-fill{width:30%;background:#d5a000}.battery-exhausted{color:#b22222}.battery-unknown{color:#687582}.battery-exhausted .battery-fill,.battery-unknown .battery-fill{display:none}.battery-mark{font-weight:bold;width:100%;text-align:center;line-height:1}h3{font-size:1rem;margin:16px 0 4px}#address-panel{border-top:1px solid #d0d9e1;padding:8px 0}#address-target{box-sizing:border-box;width:6rem;max-width:100%;min-height:48px;font:600 1.5rem/1.2 system-ui,sans-serif;text-align:center;border:1px solid #8a9aaa;border-radius:8px;padding:6px;color:#17212b;background:white}#address-target:focus-visible{outline:3px solid #1266ab}.address-actions{display:flex;flex-wrap:wrap;align-items:center;gap:4px}.address-note,.export-note{font-size:.875rem;color:#526273}#address-results button{min-width:48px}#address-results button:disabled{opacity:1;cursor:not-allowed}#raw-status{font-size:.875rem}.export-block{border-top:1px solid #d0d9e1;padding:8px 0} .diagnostic-details{margin:8px 0}.diagnostic-details p{margin:4px 0}.diagnostic-warning{color:#92400e;font-weight:600}.meter-actions{width:100%;display:flex;flex-wrap:wrap;gap:4px;align-items:center}.meter-actions-title{width:100%;font-weight:600}.table-wrap th{white-space:normal;line-height:1.2;font-size:.875rem}.table-wrap td{font-variant-numeric:tabular-nums}.table-wrap th,.table-wrap td{padding:7px 6px}.help-details{font-size:.875rem;color:#526273}.diagnostic-stamp{font-size:.875rem;color:#526273}.meter-admin{width:100%;border-top:1px solid #d0d9e1;padding-top:8px}#address-results{display:grid;grid-template-columns:repeat(auto-fit,minmax(38px,1fr));gap:3px}#address-results button{min-width:0;min-height:38px;margin:0;padding:3px 0;font-size:.78rem;font-variant-numeric:tabular-nums}#address-legend{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:.75rem;margin:8px 0}#address-legend span{display:inline-flex;align-items:center;gap:4px}#address-legend i{width:12px;height:12px;border-radius:3px;display:inline-block}</style><main><h1>M-Bus målere</h1><p>Søk leser primæradressene 0–250. Målere med delt adresse kan ikke alltid skilles.</p>
-<p>Initial readings are normally available within about 60 seconds. If the meter is in a confirmed historical telegram mode, automatic restoration of normal telegram mode may take about three minutes in total. Communication errors may extend this time. The minimum interval between commands is 60 seconds.</p><button id="scan">Søk etter målere</button>
+<style>html,body{margin:0;min-height:100%;background:#f7f9fb;color:#17212b;font:16px/1.5 system-ui,-apple-system,sans-serif}main{max-width:720px;margin:0 auto;padding:20px 16px 40px}h1{font-size:1.5rem;line-height:1.2;margin:0 0 8px}h2{font-size:1.15rem;margin:24px 0 8px}p{margin:8px 0}button{min-height:44px;max-width:100%;border:1px solid #8a9aaa;border-radius:8px;background:#e8f1fa;color:#152b3e;padding:8px 14px;font:inherit;margin:4px 4px 4px 0}button:disabled{opacity:.55}button:focus-visible{outline:3px solid #1266ab}.table-wrap{overflow-x:auto;background:#fff;border:1px solid #d0d9e1;border-radius:8px}table{border-collapse:collapse;width:100%;font:inherit}th,td{text-align:left;padding:8px;border-bottom:1px solid #d0d9e1;white-space:nowrap}#status{background:#fff;border:1px solid #d0d9e1;border-radius:8px;padding:12px}.meter{background:#fff;border:1px solid #d0d9e1;border-radius:8px;padding:12px;margin:8px 0;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;overflow-wrap:anywhere}details{margin:12px 0}summary{cursor:pointer;font-weight:600;padding:8px 0}#error{color:#a12020;overflow-wrap:anywhere}.active-diagnostics{width:100%;border-top:1px solid #d0d9e1;padding-top:8px}.battery-line{display:flex;align-items:center;gap:10px}.battery-symbol{width:48px;height:23px;position:relative;border:2px solid currentColor;border-radius:4px;box-sizing:border-box;display:inline-flex;align-items:center;padding:2px}.battery-symbol:after{content:'';position:absolute;right:-6px;top:5px;width:4px;height:9px;background:currentColor;border-radius:1px}.battery-fill{height:100%;border-radius:1px;background:currentColor}.battery-normal{color:#207b43}.battery-normal .battery-fill{width:100%}.battery-pre-warning{color:#946500}.battery-pre-warning .battery-fill{width:30%;background:#d5a000}.battery-exhausted{color:#b22222}.battery-unknown{color:#687582}.battery-exhausted .battery-fill,.battery-unknown .battery-fill{display:none}.battery-mark{font-weight:bold;width:100%;text-align:center;line-height:1}h3{font-size:1rem;margin:16px 0 4px}#address-panel{border-top:1px solid #d0d9e1;padding:8px 0}#address-target{box-sizing:border-box;width:6rem;max-width:100%;min-height:48px;font:600 1.5rem/1.2 system-ui,sans-serif;text-align:center;border:1px solid #8a9aaa;border-radius:8px;padding:6px;color:#17212b;background:white}#address-target:focus-visible{outline:3px solid #1266ab}.address-actions{display:flex;flex-wrap:wrap;align-items:center;gap:4px}.address-note,.export-note{font-size:.875rem;color:#526273}#address-results button{min-width:48px}#address-results button:disabled{opacity:1;cursor:not-allowed}#raw-status{font-size:.875rem}.export-block{border-top:1px solid #d0d9e1;padding:8px 0} .diagnostic-details{margin:8px 0}.diagnostic-details p{margin:4px 0}.diagnostic-warning{color:#92400e;font-weight:600}.meter-actions{width:100%;display:flex;flex-wrap:wrap;gap:4px;align-items:center}.meter-actions-title{width:100%;font-weight:600}.table-wrap th{white-space:normal;line-height:1.2;font-size:.875rem}.table-wrap td{font-variant-numeric:tabular-nums}.table-wrap th,.table-wrap td{padding:7px 6px}.help-details{font-size:.875rem;color:#526273}.diagnostic-stamp{font-size:.875rem;color:#526273}.meter-admin{width:100%;border-top:1px solid #d0d9e1;padding-top:8px}#address-results{display:grid;grid-template-columns:repeat(auto-fit,minmax(38px,1fr));gap:3px}#address-results button{min-width:0;min-height:38px;margin:0;padding:3px 0;font-size:.78rem;font-variant-numeric:tabular-nums}#address-legend{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:.75rem;margin:8px 0}#address-legend span{display:inline-flex;align-items:center;gap:4px}#address-legend i{width:12px;height:12px;border-radius:3px;display:inline-block}#common-results{display:grid;grid-template-columns:repeat(auto-fit,minmax(38px,1fr));gap:3px}#common-results button{min-width:0;min-height:38px;margin:0;padding:3px 0;font-size:.78rem;font-variant-numeric:tabular-nums}#common-results button:disabled{opacity:1}.common-legend{display:flex;flex-wrap:wrap;gap:4px;font-size:.75rem;margin:8px 0}.common-legend span{padding:3px;border-radius:3px}.meter-header{width:100%;box-sizing:border-box;border-radius:5px;padding:8px;font-weight:600}</style><main><h1>M-Bus målere</h1><p>Søk leser primæradressene 0–250. Målere med delt adresse kan ikke alltid skilles.</p>
+<p>Initial readings are normally available within about 60 seconds. If the meter is in a confirmed historical telegram mode, automatic restoration of normal telegram mode may take about three minutes in total. Communication errors may extend this time. The minimum interval between commands is 60 seconds.</p><section id="common-discovery"><h2>Address search</h2><label><input type="checkbox" id="common-fast" role="switch"> Fast scan</label><div class="address-actions"><button id="scan">New search</button><button id="common-resume" disabled>Resume</button><button id="common-stop" disabled>Stop</button></div><p id="common-progress" role="status"></p><div class="common-legend"><span style="background:#bfdbfe">Instrument found</span> <span style="background:#dcfce7">No response</span> <span style="background:#fef3c7">Occupied / conflict</span> <span style="background:#fee2e2">Recheck / unresolved</span> <span style="background:#f1f5f9">Not scanned</span> <span style="border:3px solid #166534">Enabled instrument</span></div><div id="common-results"></div><p class="address-note">No response does not guarantee availability.</p></section>
 <h2>Tilgjengelige målere</h2><div id="available"></div>
 <h2>Etablerte målere</h2><div id="selected"></div>
-<section id="protocol-diagnostic-panel" hidden><h2>Address protocol diagnostic (test)</h2><p>Isolated single-meter test only. Normal polling pauses for several minutes. No permanent meter parameter writes are authorized.</p><fieldset id="protocol-diagnostic-fields"><legend>Expected instrument identity</legend><p><label>Meter ID <input id="pd-id" inputmode="numeric" maxlength="8" pattern="[0-9]{8}"></label></p><p><label>Manufacturer <input id="pd-manufacturer" maxlength="3" pattern="[A-Z]{3}"></label></p><p><label>Version <input id="pd-version" type="number" min="0" max="254" step="1"></label> <label>Medium <input id="pd-medium" type="number" min="0" max="254" step="1"></label></p><p><label>Fabrication number <input id="pd-number" inputmode="numeric" maxlength="8" pattern="[0-9]{8}"></label></p><p><label>Current primary address <input id="pd-address" type="number" min="0" max="250" step="1"></label></p></fieldset><p><label><input id="pd-single" type="checkbox"> I confirm only one physical meter and one master are connected.</label></p><button id="pd-start" disabled>Run protocol test</button><button id="pd-recover" hidden disabled>Recover diagnostic session</button><p id="pd-status" role="status"></p><p id="pd-pending"></p><p><label>Evidence filename <input id="pd-file" maxlength="42" placeholder="UUID.jsonl"></label><button id="pd-download" disabled>Download private evidence</button></p></section><section id="quarantine-panel" hidden><h2>Address conflict recovery</h2><p>Normal bus operations are blocked until all affected instruments are verified. No response does not prove an address is free.</p><div id="quarantine-list"></div><p id="quarantine-status" role="status"></p></section><section id="address-recovery" hidden><h2>Address recovery</h2><p id="address-recovery-info" role="status"></p><p>Verify the physical address without repeating the address change.</p><button id="address-recover">Verify actual address</button></section><div id="address-panel-parking"><section id="address-panel" hidden><h2>Primary address</h2><button id="address-close">Close</button><p id="address-meter"></p><label for="address-target">New address (0–250)</label><div class="address-actions"><input id="address-target" type="text" inputmode="numeric" maxlength="3" pattern="[0-9]{1,3}" required><button id="address-check" disabled>Request address change</button></div><p id="address-request-status" role="status"></p><h3>Address search</h3><label><input type="checkbox" id="address-fast" role="switch"> Fast scan</label><div><label><input type="checkbox" id="address-test" role="switch"> Test: Ignore enabled instruments in search</label></div><p id="address-test-warning" role="alert" hidden style="color:#b91c1c;font-weight:600">Test mode: registered instruments are physically probed. Normal readings are paused.</p><p id="address-test-status" role="status"></p><p id="address-fast-warning" role="alert" hidden style="color:#b91c1c;font-weight:600">Warning: Fast scanning may cause communication collisions, missed or invalid responses. Verify the selected address before changing it.</p><div class="address-actions"><button id="address-search">New search</button><button id="address-resume" disabled>Resume</button><button id="address-stop">Stop</button></div><p id="address-progress" role="status"></p><div id="address-legend"><span><i style="background:#dcfce7"></i>No response</span><span><i style="background:#fef3c7"></i>Occupied / conflict</span><span><i style="background:#fee2e2"></i>Recheck / unresolved</span><span><i style="background:#cbd5e1"></i>Current address</span><span><i style="background:#f1f5f9"></i>Not scanned</span></div><div id="address-results"></div><p class="address-note">Green: available candidate. Yellow: conflict risk. Red: not selectable. No response does not guarantee availability. Counts refer to registered meters.</p><details class="address-note"><summary>Search timing</summary>Standard search: 2-second interval. Fast scan (experimental at 2400 baud): starts with 200 ms first-byte window and 10 ms quiet pause after a silent exchange; finishes the full pass, waits 60 seconds, then rechecks affected addresses at standard speed. Replies use a full receive window. Request address change waits 60 seconds before each of two conservative checks. No response does not prove availability.</details><div id="address-write-panel" hidden><label><input type="checkbox" id="address-override" disabled> Accept displayed destination risk</label><p id="address-risk" role="status"></p><button id="address-change">Change address</button><p id="address-change-status" role="status"></p></div><p id="address-write-disabled">Address writing is not enabled in this build.</p></section></div><h2>Klokke</h2><p id="clock-status"></p><details class="help-details"><summary>More information</summary><p>Synkronisering bruker systemtid og valgt tidssone i Configuration. Manuell synkronisering krever bekreftelse; automatisk kontroll starter etter første gyldige måling ved oppstart eller nytt målervalg.</p></details>
+<section id="protocol-diagnostic-panel" hidden><h2>Diagnostic session recovery</h2><p>Normal polling may pause during recovery. Do not remove the safety guard.</p><p id="pd-pending"></p><p id="pd-confirmation"><label><input id="pd-single" type="checkbox"> I confirm only one physical meter and one master are connected.</label></p><button id="pd-recover" hidden disabled>Recover diagnostic session</button><p id="pd-status" role="status"></p><p id="pd-evidence" hidden><button id="pd-download" disabled>Download private evidence</button></p></section><section id="quarantine-panel" hidden><h2>Address conflict recovery</h2><p>Normal bus operations are blocked until all affected instruments are verified. No response does not prove an address is free.</p><div id="quarantine-list"></div><p id="quarantine-status" role="status"></p></section><section id="address-recovery" hidden><h2>Address recovery</h2><p id="address-recovery-info" role="status"></p><p>Verify the physical address without repeating the address change.</p><button id="address-recover">Verify actual address</button></section><div id="address-panel-parking"><section id="address-panel" hidden><h2>Primary address</h2><button id="address-close">Close</button><p id="address-meter"></p><label for="address-target">New address (0–250)</label><div class="address-actions"><input id="address-target" type="text" inputmode="numeric" maxlength="3" pattern="[0-9]{1,3}" required><button id="address-check" disabled>Request address change</button></div><p id="address-request-status" role="status"></p><h3>Address search</h3><label><input type="checkbox" id="address-fast" role="switch"> Fast scan</label><div><label><input type="checkbox" id="address-test" role="switch"> Test: Ignore enabled instruments in search</label></div><p id="address-test-warning" role="alert" hidden style="color:#b91c1c;font-weight:600">Test mode: registered instruments are physically probed. Normal readings are paused.</p><p id="address-test-status" role="status"></p><p id="address-fast-warning" role="alert" hidden style="color:#b91c1c;font-weight:600">Warning: Fast scanning may cause communication collisions, missed or invalid responses. Verify the selected address before changing it.</p><div class="address-actions"><button id="address-search">New search</button><button id="address-resume" disabled>Resume</button><button id="address-stop">Stop</button></div><p id="address-progress" role="status"></p><div id="address-legend"><span><i style="background:#dcfce7"></i>No response</span><span><i style="background:#fef3c7"></i>Occupied / conflict</span><span><i style="background:#fee2e2"></i>Recheck / unresolved</span><span><i style="background:#cbd5e1"></i>Current address</span><span><i style="background:#f1f5f9"></i>Not scanned</span></div><div id="address-results"></div><p class="address-note">Green: available candidate. Yellow: conflict risk. Red: not selectable. No response does not guarantee availability. Counts refer to registered meters.</p><details class="address-note"><summary>Search timing</summary>Standard search: 2-second interval. Fast scan (experimental at 2400 baud): starts with 200 ms first-byte window and 10 ms quiet pause after a silent exchange; finishes the full pass, waits 60 seconds, then rechecks affected addresses at standard speed. Replies use a full receive window. Request address change waits 60 seconds before each of two conservative checks. No response does not prove availability.</details><div id="address-write-panel" hidden><label><input type="checkbox" id="address-override" disabled> Accept displayed destination risk</label><p id="address-risk" role="status"></p><button id="address-change">Change address</button><p id="address-change-status" role="status"></p></div><p id="address-write-disabled">Address writing is not enabled in this build.</p></section></div><h2>Klokke</h2><p id="clock-status"></p><details class="help-details"><summary>More information</summary><p>Synkronisering bruker systemtid og valgt tidssone i Configuration. Manuell synkronisering krever bekreftelse; automatisk kontroll starter etter første gyldige måling ved oppstart eller nytt målervalg.</p></details>
 <h2>Lagret månedshistorikk</h2><p>Retrieval may pause live readings. Allow about four minutes per missing extended month.</p><details class="help-details"><summary>More information</summary><p>First installation: leave all optional switches off and verify ordinary live measurements before enabling additional functions. Initial retrieval reads frames 2 and 3. Subsequent manual retrieval reads missing extended months (frame 4); allow about four minutes per month. The table shows progress for the current job. Regular polling pauses; live values may be stale or temporarily unavailable. Clock synchronization and scanning also respect the interval. Downloads use saved data and do not query the meter.</p><p>Positions indicate the order in the meter archive. A dash means no retrieval has been started in this session. Saved energy values remain visible while extended data is being read.</p></details><div id="history"></div><section id="data-export"><h2>Data export</h2><div class="export-block"><h3>Measurement data</h3><p class="export-note">Export stored measurements and monthly history. Logging is controlled in Configuration.</p><button id="export">Download Excel (.xlsx)</button></div><div class="export-block"><h3>Raw telegrams</h3><p class="export-note">Enable capture in Configuration and restart. May contain private meter data.</p><p id="raw-status" role="status"></p><button id="raw-download">Download raw text (.txt)</button></div></section><p id="status"></p><p id="error" role="alert"></p>
 </main><script>
 const root = location.pathname.replace(/\/$/, '');
@@ -154,8 +153,72 @@ function syncAddressRequest() {
   action.textContent=label;action.disabled=blocked;action.style.backgroundColor=bg;action.style.color=bg?(bg==='#15803d'?'#fff':'#713f12'):'';
   note.textContent=msg;note.style.color=fg;
 }
+let commonView='', commonBusy=false, commonEnabled=false, commonSubmitting=false;
+let commonSelected=new Map();
+function updateCommonSelected(items) {
+  commonSelected=new Map();
+  for(const item of items){const ids=commonSelected.get(item.address)||[];ids.push(item.meter_id);commonSelected.set(item.address,ids);}
+}
+function styleCommonMeterHeader(header,item,enabled) {
+  styleAddressChoice(header,commonChoice(commonRow(item.address)));
+  markEnabled(header,enabled);
+}
+function markEnabled(element, enabled) {
+  element.style.border=enabled?'3px solid #166534':'';
+  element.dataset.enabled=String(enabled);
+}
+function commonChoice(row) {
+  if(row?.registered_conflict || row?.identity_conflict) return {bg:'#fef3c7',fg:'#92400e'};
+  if(row?.status==='occupied' && (row.instrument || row.verified_meter_id)) return {bg:'#bfdbfe',fg:'#1e40af'};
+  if(row?.status==='no_response') return {bg:'#dcfce7',fg:'#166534'};
+  if(['occupied','occupied_multiple','current_address_conflict'].includes(row?.status)) return {bg:'#fef3c7',fg:'#92400e'};
+  if(['failed','recheck_required','ambiguous'].includes(row?.status)) return {bg:'#fee2e2',fg:'#991b1b'};
+  return {bg:'#f1f5f9',fg:'#475569'};
+}
+function commonRow(address) {
+  return addressJob?.meter_id==null && addressJob?.total===251 && !addressJob?.test && addressJob?.status!=='invalidated'
+    ? addressJob.results.find(r=>r.address===address):undefined;
+}
+function renderCommonDiscovery(job) {
+  const matching=job?.meter_id==null && job?.total===251 && !job?.test && job?.status!=='invalidated';
+  const running=['running','stopping'].includes(job?.status);
+  const reserved=(job?.test_reservation?.phase||'off')!=='off';
+  const blocked=commonBusy||commonSubmitting||reserved||addressChangeBusy||quarantineRecoveryPending||quarantineRows.length>0;
+  document.getElementById('scan').disabled=!commonEnabled||running||blocked;
+  document.getElementById('common-fast').disabled=running||blocked;
+  if(matching&&running) document.getElementById('common-fast').checked=job.fast===true;
+  document.getElementById('common-stop').disabled=!matching||job.status!=='running';
+  document.getElementById('common-resume').disabled=!matching||!job.can_resume||running||blocked||!commonEnabled;
+  const rows=matching?job.results:[];
+  const labels={waiting:'Waiting 60 s before recheck',recheck:'Standard recheck',known:'Verifying registered instruments',finalizing:'Finishing scan safety checks'};
+  document.getElementById('common-progress').textContent=matching?(labels[job.phase]||job.status)+' – '+rows.length+'/251'+(job.guard_remaining>0?' · Waiting before resuming normal readings – '+job.guard_remaining+' s':'')+(job.selection_changed?' · Last scan; enabled instruments updated':''):'';
+  const key=JSON.stringify([rows,Array.from(commonSelected.entries())]);
+  if(key===commonView)return;
+  commonView=key;lastLists='';
+  const area=document.getElementById('common-results');area.replaceChildren();
+  const map=new Map(rows.map(r=>[r.address,r]));
+  for(let n=0;n<=250;n++){
+    const row=map.get(n),registered=commonSelected.get(n)||[],id=row?.instrument?.meter_id||row?.verified_meter_id||registered[0];
+    const cell=button(addressFormat(n),()=>{const target=document.getElementById('meter-card-'+id);if(target)target.scrollIntoView({block:'nearest'});},!id);
+    cell.dataset.address=String(n);cell.title=addressFormat(n)+' — '+(addressLabels[row?.status||'pending']||row?.status)+(id?' · ID '+id:'')+(registered.length?' · Enabled: '+registered.join(', '):'');
+    cell.setAttribute('aria-label',cell.title);styleAddressChoice(cell,commonChoice(row));markEnabled(cell,registered.length>0);area.append(cell);
+  }
+}
+async function commonAction(stop=false,resume=false){
+  if(commonSubmitting)return;
+  if(!stop && !resume && addressJob?.can_resume && !confirm('Start a new search and discard previous results?'))return;
+  commonSubmitting=true;renderCommonDiscovery(addressJob);
+  try{
+    const job=await call(stop?'/api/address_stop':'/api/address_search',stop?{search_id:addressJob?.search_id}:{first:0,last:250,...(resume?{resume:true}:{fast:document.getElementById('common-fast').checked})});
+    renderAddressJob(job);await refresh();
+  }catch(e){document.getElementById('error').textContent=e.message;}
+  finally{commonSubmitting=false;renderCommonDiscovery(addressJob);}
+}
+document.getElementById('common-stop').onclick=()=>commonAction(true);
+document.getElementById('common-resume').onclick=()=>commonAction(false,true);
 function renderAddressJob(job) {
   addressJob = job;
+  renderCommonDiscovery(job);
   if (!addressMeter) return;
   const matching = job.meter_id === addressMeter;
   const running = ['running','stopping'].includes(job.status);
@@ -514,7 +577,7 @@ async function refresh() {
       document.getElementById('raw-status').textContent = 'Capture: '+(r.enabled?'On':'Off')+'; queued: '+r.queued+'; dropped: '+r.dropped+'; rotations: '+r.rotations+(r.storage_error?' · Storage error':'');
     }
     document.getElementById('status').textContent =
-      `Søk: ${localText(state.scan_status)}, adresser sjekket: ${state.scan_progress}/251, ` +
+      `Søk: ${localText(state.scan_status)}, adresser sjekket: ${state.address_search?.meter_id==null && state.address_search?.total===251 && ['running','stopping'].includes(state.address_search.status)?state.address_search.results.length:state.scan_progress}/251, ` +
       `uavklarte svar: ${state.scan_errors.length}, opprydding venter: ${state.cleanup_pending}. ` +
       `Historikk: ${localText(state.history.status)}` + (state.history.archive_position ? ` — archive ${state.history.archive_position}/24` : '') + (state.history.error ? ` – ${localText(state.history.error)}` : '');
     document.getElementById('clock-status').textContent =
@@ -528,23 +591,26 @@ async function refresh() {
       lastArchiveRevision = state.history.archive_revision;
     }
     const busy = state.diagnostic_capture_running || historySubmitting || state.history.status === 'running' || state.clock.status === 'running' || state.scan_status === 'running';
-    document.getElementById('scan').disabled = busy;
+    updateCommonSelected(state.selected);
+    commonBusy=busy;commonEnabled=state.address_search_enabled===true;renderCommonDiscovery(addressJob);
     const lists = JSON.stringify([busy, state.address_search_enabled, state.available, state.selected, state.history_enabled, state.history.status, state.history.manual_meter, state.history.stopping, state.clock_enabled, state.auto_clock_sync, state.clock.status, state.clock_target, state.migrations, state.dst_diagnostics, state.monthly_alarms, state.active_diagnostics]);
     if (lists !== lastLists) {
       lastLists = lists;
       const addressPanel=document.getElementById('address-panel');
       document.getElementById('address-panel-parking').append(addressPanel);
-      if(addressMeter && !state.selected.some(item=>item.meter_id===addressMeter)) {
+      if(addressMeter && (!state.address_change_enabled || !state.selected.some(item=>item.meter_id===addressMeter))) {
         addressPanel.hidden=true; addressMeter=null;
       }
     for (const name of ['available', 'selected']) {
       const div = document.getElementById(name); div.replaceChildren();
       for (const item of state[name]) {
         const line = document.createElement('div'); line.className = 'meter';
-        line.textContent = `ID ${item.meter_id}, adresse ${item.address}` +
-          (item.manufacturer ? `, ${item.manufacturer}` : '');
+        line.id='meter-card-'+item.meter_id;
+        const header=document.createElement('div');header.className='meter-header';
+        header.textContent='ID '+item.meter_id+' — '+addressFormat(item.address)+(item.manufacturer?' · '+item.manufacturer:'');
+        styleCommonMeterHeader(header,item,name==='selected');line.append(header);
         if (name === 'selected') {
-          if (state.address_search_enabled) {
+          if (state.address_change_enabled) {
             const addressHost=document.createElement('div'); addressHost.style.cssText='width:100%;min-width:0';
             line.append(button('Primary address',()=>openAddressPanel(item,addressHost)), addressHost);
             if(addressMeter===item.meter_id && !addressPanel.hidden) addressHost.append(addressPanel);
@@ -615,10 +681,8 @@ async function act(path, meter_id) {
   try { await call(path, {meter_id}); document.getElementById('error').textContent = ''; await refresh(); }
   catch (e) { document.getElementById('error').textContent = e.message; }
 }
-document.getElementById('scan').onclick = async () => {
-  try { await call('/api/scan', {}); document.getElementById('error').textContent = ''; await refresh(); }
-  catch (e) { document.getElementById('error').textContent = e.message; }
-};
+document.getElementById('scan').onclick = ()=>commonAction();
+// Legacy /api/scan delegates to the same production search job.
 document.getElementById('export').onclick = async () => {
   try {
     const res = await fetch(root + '/api/export.xlsx');
@@ -649,17 +713,16 @@ let pdSubmitting=false;
 let pdRefreshing=false;
 let pdGeneration=0;
 let pdLastFile=null;
+let pdSessionSeen=false;
+let pdGuardId=null;
 const pdEl=id=>document.getElementById(id);
-function pdBody(){
-  const numeric=id=>pdEl(id).value.trim()===''?NaN:Number(pdEl(id).value);
-  return {meter_id:pdEl('pd-id').value,manufacturer:pdEl('pd-manufacturer').value,
-    version:numeric('pd-version'),medium:numeric('pd-medium'),number:pdEl('pd-number').value,
-    address:numeric('pd-address')};
-}
 function pdValid(b){
-  return /^[0-9]{8}$/.test(b.meter_id)&&/^[A-Z]{3}$/.test(b.manufacturer)&&
+  return b&&/^[0-9]{8}$/.test(b.meter_id)&&/^[A-Z]{3}$/.test(b.manufacturer)&&
     /^[0-9]{8}$/.test(b.number)&&Number.isInteger(b.version)&&b.version>=0&&b.version<=254&&
     Number.isInteger(b.medium)&&b.medium>=0&&b.medium<=254&&Number.isInteger(b.address)&&b.address>=0&&b.address<=250;
+}
+function pdPendingBody(p){
+  return p&&p.identity?{...p.identity,number:p.number,address:p.address,guard_id:p.id}:null;
 }
 function renderProtocolDiagnostic(state){
   pdState=state||{enabled:false};
@@ -667,22 +730,25 @@ function renderProtocolDiagnostic(state){
   const recovery=pdState.recovery_required===true;
   const busy=pdSubmitting||pdState.status==='running';
   const pending=pdState.pending;
-  pdEl('protocol-diagnostic-panel').hidden=!enabled&&!recovery;
-  pdEl('protocol-diagnostic-fields').disabled=busy||recovery||!enabled;
-  pdEl('pd-single').disabled=busy||!enabled;
-  pdEl('pd-start').hidden=recovery;
-  pdEl('pd-start').disabled=!enabled||busy||recovery||!pdEl('pd-single').checked||!pdValid(pdBody());
+  if(recovery)pdSessionSeen=true;
+  const nextGuard=pending?.id||null;
+  if(nextGuard!==pdGuardId){pdEl('pd-single').checked=false;pdGuardId=nextGuard;}
+  const validFile=typeof pdState.evidence_file==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jsonl$/.test(pdState.evidence_file);
+  pdLastFile=validFile?pdState.evidence_file:null;
+  const result=enabled&&pdState.status!=='idle'&&pdState.status!=='running'&&(pdSessionSeen||pdState.cleanup_verified===true);
+  pdEl('protocol-diagnostic-panel').hidden=!(recovery||(busy&&pdSessionSeen)||result);
+  pdEl('pd-confirmation').hidden=!recovery;
+  pdEl('pd-single').disabled=busy||!enabled||!pdValid(pdPendingBody(pending));
   pdEl('pd-recover').hidden=!recovery;
-  pdEl('pd-recover').disabled=!enabled||busy||!pending||!pdEl('pd-single').checked;
+  pdEl('pd-recover').disabled=!enabled||busy||!pdValid(pdPendingBody(pending))||!pending?.id||!pdEl('pd-single').checked;
   pdEl('pd-status').textContent=(pdState.status||'idle')+(pdState.cleanup_verified===true?' — cleanup verified':'')+
     (pdState.selected_address!=null?' — selected response address '+pdState.selected_address:'');
-  pdEl('pd-pending').textContent=recovery?(pending?'Pending recovery: ID '+pending.identity.meter_id+
-    ', address '+pending.address+', fabrication number '+pending.number:
-    'Diagnostic recovery required; pending record unavailable or diagnostic disabled. Do not remove the guard.'):'';
-  if(pdState.evidence_file&&pdState.evidence_file!==pdLastFile){
-    pdLastFile=pdState.evidence_file;pdEl('pd-file').value=pdLastFile;
-  }
-  pdEl('pd-download').disabled=!enabled||busy||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jsonl$/.test(pdEl('pd-file').value);
+  pdEl('pd-pending').textContent=recovery?(pending?'Pending recovery: ID '+pending.identity?.meter_id+
+    ', address '+pending.address+', fabrication number '+pending.number+', manufacturer '+pending.identity?.manufacturer+
+    ', version '+pending.identity?.version+', medium '+pending.identity?.medium:
+    busy?'Recovery running':'Diagnostic recovery required; pending record unavailable or diagnostic disabled. Do not remove the guard.'):'';
+  pdEl('pd-evidence').hidden=!result&&!recovery;
+  pdEl('pd-download').disabled=!enabled||busy||!validFile;
 }
 async function refreshProtocolDiagnostic(){
   if(pdRefreshing||pdSubmitting)return;
@@ -692,27 +758,23 @@ async function refreshProtocolDiagnostic(){
   }catch(e){pdEl('error').textContent=e.message;}
   finally{pdRefreshing=false;}
 }
-async function submitProtocolDiagnostic(recovery){
+async function submitProtocolDiagnostic(){
   if(pdSubmitting||pdState.status==='running'||pdState.enabled!==true||
-     !pdEl('pd-single').checked||recovery!==(pdState.recovery_required===true))return;
-  let body=pdBody();
-  if(recovery){
-    const p=pdState.pending;if(!p)return;
-    body={...p.identity,number:p.number,address:p.address,guard_id:p.id};
-  }
-  if(!pdValid(body))return;
-  if(!confirm((recovery?'Recover diagnostic session':'Run isolated protocol test')+
-    ' for ID '+body.meter_id+' at address '+body.address+'? Normal polling may pause.'))return;
+     !pdEl('pd-single').checked||pdState.recovery_required!==true)return;
+  const body=pdPendingBody(pdState.pending);
+  if(!pdValid(body)||!body.guard_id)return;
+  if(!confirm('Recover diagnostic session for ID '+body.meter_id+' at address '+body.address+'? Normal polling may pause.'))return;
   pdSubmitting=true;pdGeneration++;pdEl('pd-single').checked=false;renderProtocolDiagnostic(pdState);
-  try{const state=await call(recovery?'/api/diagnostic_recover':'/api/address_diagnostic',
-    {...body,confirm:true,single_meter:true,recovery});renderProtocolDiagnostic(state);}
+  try{const state=await call('/api/diagnostic_recover',
+    {...body,confirm:true,single_meter:true,recovery:true});renderProtocolDiagnostic(state);}
   catch(e){pdEl('error').textContent=e.message;}
   finally{pdSubmitting=false;renderProtocolDiagnostic(pdState);await refreshProtocolDiagnostic();}
 }
 async function downloadProtocolEvidence(){
   if(pdEl('pd-download').disabled)return;
   if(!confirm('Private diagnostic evidence may contain meter identifiers and measurements. Review before sharing.'))return;
-  const name=pdEl('pd-file').value;
+  const name=pdLastFile;
+  if(!name)return;
   try{
     const response=await fetch(root+'/api/address_diagnostic_evidence/'+encodeURIComponent(name));
     if(!response.ok)throw new Error('Evidence unavailable');
@@ -721,10 +783,8 @@ async function downloadProtocolEvidence(){
     setTimeout(()=>URL.revokeObjectURL(url),60000);
   }catch(e){pdEl('error').textContent=e.message;}
 }
-for(const id of ['pd-id','pd-manufacturer','pd-version','pd-medium','pd-number','pd-address','pd-single','pd-file'])
-  pdEl(id).oninput=()=>renderProtocolDiagnostic(pdState);
-pdEl('pd-start').onclick=()=>submitProtocolDiagnostic(false);
-pdEl('pd-recover').onclick=()=>submitProtocolDiagnostic(true);
+pdEl('pd-single').oninput=()=>renderProtocolDiagnostic(pdState);
+pdEl('pd-recover').onclick=()=>submitProtocolDiagnostic();
 pdEl('pd-download').onclick=downloadProtocolEvidence;
 setInterval(refreshProtocolDiagnostic,1500);refreshProtocolDiagnostic();
 
@@ -998,7 +1058,7 @@ def serve(registry, config, client, bus_lock, stop, port=8099, history_controlle
                 if route in ("stop_history", "address_stop", "ack_history") or (route == "address_test" and data.get("enabled") is False):
                     self._dispatch(route, meter_id, data)
                 else:
-                    with admission.start("address_search" if route == "address_test" else route):
+                    with admission.start("address_search" if route in ("address_test", "scan") else route):
                         self._dispatch(route, meter_id, data)
             except (ValueError, KeyError, ConnectionError, OSError) as exc:
                 self._send(400, {"error": str(exc)})
@@ -1108,16 +1168,16 @@ def serve(registry, config, client, bus_lock, stop, port=8099, history_controlle
                 self._send(202, {"status": "running"})
                 return
             if route == "scan":
-                with registry.lock:
-                    if registry.scan_status == "running":
-                        raise ValueError("scan already running")
-                    registry.scan_status = "running"
-                    registry.scan_progress = 0
-                    registry.scan_errors = []
-                    registry.found = {}
-                threading.Thread(target=scan_bus, args=(config["serial_port"],
-                                 int(config.get("baud", 2400)), registry, bus_lock, stop, history_controller.blocked),
-                                 daemon=True).start()
+                # Compatibility entry point: never launch a second scanner.
+                if address_search_job is None:
+                    raise ValueError("address search not enabled")
+                if meter_id is not None or data:
+                    raise ValueError("legacy scan requires an empty request")
+                if clock_controller.snapshot()["status"] == "running":
+                    raise ValueError("bus unavailable")
+                address_search_job.start(None, 0, 250)
+                self._send(200, registry.snapshot())
+                return
             elif route == "migrate":
                 history_controller.migrate(meter_id)
             elif route == "history":

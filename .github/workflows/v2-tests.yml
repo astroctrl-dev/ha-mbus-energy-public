@@ -14,6 +14,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Verify Node available for UI tests
+        run: node --version
       - name: Compile Python
         run: python -m compileall -q mbus_probe
       - name: Install test dependency
@@ -25,25 +27,5 @@ jobs:
       - name: Verify runtime imports
         run: docker run --rm --entrypoint python3 mbus-v2-ci -c 'import mbus_service, meter_ui, monthly_diagnostic, analysis_export, history_controller, history_model, clock_model, clock_maintenance'
 
-  publish-stable:
-    needs: test-and-build
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Publish tested stable release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          grep -Fx 'version: "3.0.0"' mbus_probe/config.yaml
-          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA" --jq .commit.verification.verified)" = true
-          if gh release view v3.0.0 >/dev/null 2>&1; then
-            test "$(gh api "repos/$GITHUB_REPOSITORY/commits/v3.0.0" --jq .sha)" = "$GITHUB_SHA"
-            exit 0
-          fi
-          gh release create v3.0.0 --target "$GITHUB_SHA" --latest --title "M-Bus v3.0.0" --notes-file RELEASE-3.0.0.md
-          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/v3.0.0" --jq .sha)" = "$GITHUB_SHA"
+  # Stable releases are created only by a separately approved release operation.
+  # A repository update (including a beta) never creates or moves a release tag.

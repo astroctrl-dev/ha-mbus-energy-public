@@ -20,6 +20,17 @@ def _test_probe(address, transport, count, fast=False):
             "test_observation": observed, "observed_identity": identity}
 
 
+def _normal_probe(address, transport, *, fast=False, discovery=False):
+    """Optional metadata; retain legacy status-only path for destination checks."""
+    if discovery and hasattr(transport, "discovery_observation"):
+        result, observed = transport.discovery_observation(address, fast=fast)
+    else:
+        result = transport.check_fast(address, .2, .01) if fast else transport.check(address)
+        observed = None
+    status = result.value if isinstance(result, Availability) else "failed"
+    return status, observed
+
+
 def search_addresses(addresses, registry, meter_id, transport, bus_lock, stop, progress=None, *, test=False):
     candidates = list(dict.fromkeys(validate_address(a) for a in addresses))
     rows = []
@@ -33,6 +44,7 @@ def search_addresses(addresses, registry, meter_id, transport, bus_lock, stop, p
                 known_count = sum(a == address for a in registry.selected.values())
                 occupied = any(k != meter_id and a == address for k, a in registry.selected.items())
                 own = registry.selected.get(meter_id) == address
+            observed = None
             if test:
                 row = _test_probe(address, transport, known_count)
             elif own:
@@ -41,13 +53,14 @@ def search_addresses(addresses, registry, meter_id, transport, bus_lock, stop, p
                 status = "occupied_multiple" if known_count > 1 else Availability.OCCUPIED.value
             else:
                 try:
-                    result = transport.check(address)
-                    status = result.value if isinstance(result, Availability) else Availability.FAILED.value
+                    status, observed = _normal_probe(address, transport, discovery=meter_id is None)
                 except (OSError, ValueError, RuntimeError):
                     status = Availability.FAILED.value
         if not test:
             row = {"address": address, "status": status,
                    "known_meter_count": known_count if known_count else None}
+            if observed is not None:
+                row["instrument"] = observed
         rows.append(row)
         if progress is not None:
             progress(dict(row), len(rows), len(candidates))
@@ -115,17 +128,20 @@ def adaptive_search(addresses, registry, meter_id, transport, bus_lock, stop,
                 own=registry.selected.get(meter_id)==address
             if test:
                 return _test_probe(address, transport, count, fast)
+            observed = None
             if own:
                 status="current_address_conflict" if count>1 else "current_address"
             elif count:
                 status="occupied_multiple" if count>1 else "occupied"
             else:
                 try:
-                    result=transport.check_fast(address,.2,.01) if fast else transport.check(address)
-                    status=result.value if isinstance(result,Availability) else "failed"
+                    status, observed = _normal_probe(address, transport, fast=fast, discovery=meter_id is None)
                 except (OSError,ValueError,RuntimeError):
                     status="failed"
-            return {"address":address,"status":status,"known_meter_count":count or None}
+            row = {"address":address,"status":status,"known_meter_count":count or None}
+            if observed is not None:
+                row["instrument"] = observed
+            return row
     def mark_pending(address):
         pending.add(address)
         old=original.get(address,{})
@@ -184,9 +200,19 @@ def adaptive_search(addresses, registry, meter_id, transport, bus_lock, stop,
                     row=dict(old)
                 row["initial_observation"]=dict(old)
                 row["recheck_observation"]=recheck
+            elif meter_id is None and old.get("instrument") and row.get("instrument") and any(
+                    old["instrument"].get(k) != row["instrument"].get(k)
+                    for k in ("meter_id", "manufacturer", "version", "medium")):
+                # Conflicting identities must not become selectable.
+                row = {"address": address, "status": "ambiguous", "known_meter_count": None,
+                       "identity_conflict": True,
+                       "conflicting_identities": [dict(old["instrument"]), dict(row["instrument"])]}
             elif row["status"]=="no_response" and old.get("status") in ("ambiguous","failed","occupied"):
                 # Silence cannot erase an earlier observed reply or uncertainty.
                 row=dict(old)
+                if meter_id is None:
+                    # Retain occupancy evidence, not a selectable stale identity.
+                    row.pop("instrument", None)
             pending.remove(address)
             checked.add(address)
             publish(row)
@@ -207,16 +233,35 @@ def verify_known_addresses(addresses, registry, meter_id, transport, bus_lock, s
             with registry.lock:
                 peers={k for k,a in registry.selected.items() if a==address}
                 expected={k:v for k,v in getattr(registry,"identities",{}).items() if k in peers}
+            observed = None
             if not peers:
                 status="failed"
             else:
                 try:
-                    observed=getattr(transport,'observe_final_identity',transport.observe_identity)(address)
-                    match=observed.meter_id in peers and (observed.meter_id not in expected or expected[observed.meter_id]==observed)
-                    if len(peers)>1 or not match:
-                        status="current_address_conflict" if meter_id in peers else "occupied_multiple"
+                    if meter_id is None and hasattr(transport, "final_discovery_observation"):
+                        availability, observed = transport.final_discovery_observation(address)
+                        if availability is not Availability.OCCUPIED:
+                            status = availability.value if isinstance(availability, Availability) else "failed"
+                        elif observed is None:
+                            status = "failed"
+                        else:
+                            match = observed.meter_id in peers and (observed.meter_id not in expected or expected[observed.meter_id] == observed)
+                            status = "occupied" if len(peers) == 1 and match else "occupied_multiple"
                     else:
-                        status="current_address" if meter_id in peers else "occupied"
+                        observed=getattr(transport,'observe_final_identity',transport.observe_identity)(address)
+                        match=observed.meter_id in peers and (observed.meter_id not in expected or expected[observed.meter_id]==observed)
+                        if len(peers)>1 or not match:
+                            status="current_address_conflict" if meter_id in peers else "occupied_multiple"
+                        else:
+                            status="current_address" if meter_id in peers else "occupied"
                 except (OSError,ValueError,RuntimeError):
                     status="current_address_conflict" if meter_id in peers else "failed"
-            progress({"address":address,"status":status,"known_meter_count":len(peers) or None},0,0)
+            row = {"address":address,"status":status,"known_meter_count":len(peers) or None}
+            if meter_id is None and observed is not None:
+                if status == "occupied":
+                    row["verified_meter_id"] = observed.meter_id
+                else:
+                    row["observed_meter_id"] = observed.meter_id
+            if meter_id is None and len(peers) > 1:
+                row["registered_conflict"] = True
+            progress(row,0,0)

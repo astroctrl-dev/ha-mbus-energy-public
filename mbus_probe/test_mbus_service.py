@@ -208,6 +208,37 @@ class ServiceTests(unittest.TestCase):
             self.assertEqual(len(online), 2)
             self.assertNotEqual(*online)
 
+    def test_address_transaction_reservation_skips_poll_until_released(self):
+        class StopAfterTwo:
+            calls = 0
+            def is_set(self):
+                return self.calls >= 2
+            def wait(self, _seconds):
+                self.calls += 1
+        stop = StopAfterTwo()
+        with patch("mbus_service.STOP", stop), \
+             patch("mbus_service.read_one", return_value=(b"", b"frame")) as reader, \
+             patch("mbus_service.validate", return_value=self.decoded):
+            run({"meter_id":"00000000","address":0,"interval_seconds":120,
+                 "_address_change_busy":lambda:stop.calls==0}, FakeClient(),
+                bus_lock=threading.Lock())
+        reader.assert_called_once()
+
+    def test_address_reservation_rechecked_under_bus_lock(self):
+        class StopAfterOne:
+            calls = 0
+            def is_set(self):
+                return self.calls > 0
+            def wait(self, _seconds):
+                self.calls += 1
+        with patch("mbus_service.STOP", StopAfterOne()), \
+             patch("mbus_service.read_one") as reader:
+            busy = iter((False, True))
+            run({"meter_id":"00000000","address":0,"interval_seconds":120,
+                 "_address_change_busy":lambda:next(busy)}, FakeClient(),
+                bus_lock=threading.Lock())
+        reader.assert_not_called()
+
     def test_unverified_restore_keeps_ui_alive_and_never_polls(self):
         class StopAfterOne:
             calls = 0
@@ -262,3 +293,29 @@ class ServiceTests(unittest.TestCase):
                 run({"interval_seconds": 120}, FakeClient(), registry, lock)
             cleanup.assert_called_once()
             self.assertEqual(registry.pending_cleanup, [])
+
+
+    def test_diagnostic_guard_release_resumes_poll_and_mqtt_without_restart(self):
+        from unittest.mock import Mock
+        guard=Mock()
+        guard.blocked.side_effect=lambda: stop.calls==0
+        class StopAfterTwo:
+            calls=0
+            def is_set(self):
+                return self.calls>=2
+            def wait(self, seconds):
+                self.calls+=1
+        stop=StopAfterTwo()
+        client=FakeClient()
+        timing=SimpleNamespace(address_blocked=lambda:False,diagnostic_guard=guard)
+        # Isolate the scheduling boundary; real gate timing is tested separately.
+        with patch("mbus_service.STOP",stop), \
+             patch("mbus_service.read_one",return_value=(b"",b"frame")) as reader, \
+             patch("mbus_service.validate",return_value=self.decoded), \
+             patch("mbus_service.poll_slot",return_value=__import__("contextlib").nullcontext()):
+            run({"meter_id":"00000000","address":0,"interval_seconds":120},
+                client,timing=timing)
+        reader.assert_called_once()
+        self.assertIn(("mbus/t230/bridge/availability","offline",1,True),client.messages)
+        self.assertTrue(any(topic.endswith("/availability") and payload=="online"
+                            for topic,payload,_,_ in client.messages))
