@@ -75,6 +75,26 @@ class ReadOnlyAddressTransport:
             return self.check(address)
         return assess_destination(address,{},'',self._read_primary(address,discovery=True,fast_timeout=timeout,quiet=quiet),checked=True)
 
+    def discovery_observation(self, address, *, fast=False):
+        """Normal discovery metadata from the same paced primary exchange."""
+        from mbus_probe import validate
+        from ha_measurements import select_measurements
+        raw = self._read_primary(address, discovery=True,
+            fast_timeout=.2 if fast and int(self.config.get("baud", 2400)) == 2400 else None)
+        result = assess_destination(address, {}, "", raw, checked=True)
+        if result.value != "occupied":
+            return result, None
+        decoded = validate(raw)
+        identity = SecondaryIdentity.from_decoded(decoded)
+        try:
+            select_measurements(decoded, identity.meter_id)
+            supported = True
+        except ValueError:
+            supported = False
+        return result, {"meter_id": identity.meter_id, "address": address,
+                        "manufacturer": identity.manufacturer, "version": identity.version,
+                        "medium": identity.medium, "supported": supported}
+
     def test_observation(self, address, *, fast=False):
         """Classify the actual reply and decode identity from that same exchange."""
         raw = self._read_primary(address, discovery=True,
@@ -119,6 +139,14 @@ class ReadOnlyAddressTransport:
     def check_conservative(self, address):
         self.begin_quiet_guard()
         return assess_destination(address,{},'',self._read_primary(address),checked=True)
+
+    def final_discovery_observation(self, address):
+        """Classify the existing final read, without changing its timing."""
+        from mbus_probe import validate
+        raw = self._read_primary(address, final_verification=True)
+        result = assess_destination(address, {}, "", raw, checked=True)
+        identity = SecondaryIdentity.from_decoded(validate(raw)) if result.value == "occupied" else None
+        return result, identity
 
     def observe_final_identity(self,address):
         from mbus_probe import validate
