@@ -169,7 +169,7 @@ function markEnabled(element, enabled) {
 }
 function commonChoice(row) {
   if(row?.registered_conflict || row?.identity_conflict) return {bg:'#fef3c7',fg:'#92400e'};
-  if(row?.status==='occupied' && (row.instrument || row.verified_meter_id)) return {bg:'#bfdbfe',fg:'#1e40af'};
+  if(row?.status==='occupied' && (row.instrument || row.verified_meter_id || row.identified===true)) return {bg:'#bfdbfe',fg:'#1e40af'};
   if(row?.status==='no_response') return {bg:'#dcfce7',fg:'#166534'};
   if(['occupied','occupied_multiple','current_address_conflict'].includes(row?.status)) return {bg:'#fef3c7',fg:'#92400e'};
   if(['failed','recheck_required','ambiguous'].includes(row?.status)) return {bg:'#fee2e2',fg:'#991b1b'};
@@ -177,7 +177,7 @@ function commonChoice(row) {
 }
 function commonRow(address) {
   return addressJob?.meter_id==null && addressJob?.total===251 && !addressJob?.test && addressJob?.status!=='invalidated'
-    ? addressJob.results.find(r=>r.address===address):undefined;
+    ? addressJob.results.find(r=>r.address===address):addressJob?.status==='idle'?addressJob.historical_scan?.results.find(r=>r.address===address):undefined;
 }
 function renderCommonDiscovery(job) {
   const matching=job?.meter_id==null && job?.total===251 && !job?.test && job?.status!=='invalidated';
@@ -189,10 +189,11 @@ function renderCommonDiscovery(job) {
   if(matching&&running) document.getElementById('common-fast').checked=job.fast===true;
   document.getElementById('common-stop').disabled=!matching||job.status!=='running';
   document.getElementById('common-resume').disabled=!matching||!job.can_resume||running||blocked||!commonEnabled;
-  const rows=matching?job.results:[];
+  const historical=!matching&&job?.status==='idle'?job.historical_scan:null;
+  const rows=matching?job.results:(historical?.results||[]);
   const labels={waiting:'Waiting 60 s before recheck',recheck:'Standard recheck',known:'Verifying registered instruments',finalizing:'Finishing scan safety checks'};
-  document.getElementById('common-progress').textContent=matching?(labels[job.phase]||job.status)+' – '+rows.length+'/251'+(job.guard_remaining>0?' · Waiting before resuming normal readings – '+job.guard_remaining+' s':'')+(job.selection_changed?' · Last scan; enabled instruments updated':''):'';
-  const key=JSON.stringify([rows,Array.from(commonSelected.entries())]);
+  document.getElementById('common-progress').textContent=matching?(labels[job.phase]||job.status)+' – '+rows.length+'/251'+(job.guard_remaining>0?' · Waiting before resuming normal readings – '+job.guard_remaining+' s':'')+(job.selection_changed?' · Last scan; enabled instruments updated':''):historical?'Last completed scan (historical, not live) – '+new Date(historical.completed_at).toLocaleString()+' · '+(historical.fast?'Fast scan':'Standard search')+' · 251/251':'';
+  const key=JSON.stringify([rows,!!historical,Array.from(commonSelected.entries())]);
   if(key===commonView)return;
   commonView=key;lastLists='';
   const area=document.getElementById('common-results');area.replaceChildren();
@@ -200,7 +201,7 @@ function renderCommonDiscovery(job) {
   for(let n=0;n<=250;n++){
     const row=map.get(n),registered=commonSelected.get(n)||[],id=row?.instrument?.meter_id||row?.verified_meter_id||registered[0];
     const cell=button(addressFormat(n),()=>{const target=document.getElementById('meter-card-'+id);if(target)target.scrollIntoView({block:'nearest'});},!id);
-    cell.dataset.address=String(n);cell.title=addressFormat(n)+' — '+(addressLabels[row?.status||'pending']||row?.status)+(id?' · ID '+id:'')+(registered.length?' · Enabled: '+registered.join(', '):'');
+    cell.dataset.address=String(n);cell.title=(historical?'Historical: ':'')+addressFormat(n)+' — '+(addressLabels[row?.status||'pending']||row?.status)+(id?' · ID '+id:'')+(registered.length?' · Enabled: '+registered.join(', '):'');
     cell.setAttribute('aria-label',cell.title);styleAddressChoice(cell,commonChoice(row));markEnabled(cell,registered.length>0);area.append(cell);
   }
 }
