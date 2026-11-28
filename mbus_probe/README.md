@@ -12,8 +12,16 @@ Read Landis+Gyr T230 over wired M-Bus, expose measurements via MQTT Discovery, a
 
 1. Select the actual serial_port under **Settings → Apps → M-Bus T230 energimåling → Configuration** and use the documented meter baud rate.
 2. Default mqtt_host is core-mosquitto for a local broker. Enter MQTT credentials locally. Select a polling interval of at least 60 seconds; default 120. Slots that cannot satisfy the shared bus guard are skipped.
-3. Save and start, open the web UI and discover meters (**Scan for meters**). Add (**Add**) a verified result. Meter ID and primary address appear locally. The app supports English, Norwegian Bokmål, Norwegian Nynorsk and German.
+3. Save and start, open the web UI and discover meters (**New search**). Add (**Add**) a verified result. Meter ID and primary address appear locally. The app supports English, Norwegian Bokmål, Norwegian Nynorsk and German.
 4. Verify the seven measurement sensors and diagnostics under **Settings → Devices & services → MQTT**. Save and restart after configuration changes.
+
+## Instrument discovery (3.1.0-beta.1)
+
+This controlled beta uses a common read-only search for primary addresses 000–250. Standard search is the default; optional Fast scan uses bounded response windows and conservative rechecks. Registered instruments are checked last. Stop and Resume preserve unfinished search progress within the current app session when the registry context is unchanged.
+
+The map and instrument headers share the same status colors: blue for identified replies, light green for no response, yellow for occupied or confirmed conflicting evidence, red for unresolved or failed observations, and grey for unchecked addresses. A dark green outline independently identifies enabled instruments. Silence does not prove that an address is free, and a single valid reply does not prove physical exclusivity. Add is available only for supported, unambiguous candidates after a completed search. Remove may require a fresh search before re-adding a previously registered instrument. The map shows last-scan evidence, not continuous bus monitoring.
+
+Ordinary polling resumes through the existing bus timing gate after the final quiet guard of at least 60 seconds. Physical primary-address changes and new secondary-address diagnostic sessions remain disabled. Recovery controls are shown only for an existing diagnostic guard; the pending identity is loaded automatically and isolated topology confirmation is required. After recovery, review and save the private evidence before restarting. Never delete an unresolved guard.
 
 ## Clock and data
 
@@ -31,7 +39,7 @@ Extended archive retrieval can be stopped at a safe transaction boundary and res
 
 ## Updates and rollback
 
-Version 3.0.0 retains the app slug, existing entity identifiers and stored measurement/history formats. Back up before upgrading, especially from experimental 3.0.0 betas. The application now coordinates M-Bus transmissions using a shared timing gate and skips missed polling slots. Back up app data and settings, update through Settings → Apps, and verify meter selection, MQTT entities and fresh readings. On failure, preserve the data and diagnostic evidence. Do not downgrade or restore an older backup while a diagnostic or address transaction is unresolved. For other failures, stop the app and restore the previous known-good version and corresponding backup only after verifying that no safety state is pending. Never run two copies against the same adapter and MQTT identities.
+Version 3.1.0-beta.1 retains the app slug, existing entity identifiers and stored measurement/history formats. Back up before upgrading, especially from experimental 3.0.0 betas. The application now coordinates M-Bus transmissions using a shared timing gate and skips missed polling slots. Back up app data and settings, update through Settings → Apps, and verify meter selection, MQTT entities and fresh readings. On failure, preserve the data and diagnostic evidence. Do not downgrade or restore an older backup while a diagnostic or address transaction is unresolved. For other failures, stop the app and restore the known-good stable v3.0.0 and corresponding backup only after verifying that no safety state is pending. Never run two copies against the same adapter and MQTT identities.
 
 ## Clock synchronization
 
