@@ -2,6 +2,12 @@
 
 Read Landis+Gyr ULTRAHEAT T230 energy meters over wired M-Bus and publish energy, power, volume, flow, temperatures and diagnostics through MQTT Discovery.
 
+## Current repository version: v3.1.0-beta.1
+
+Controlled beta with a unified read-only instrument search, address map, independent enabled-instrument outline and recovery-only diagnostic UI. Standard search is the default; Fast scan is optional. Registered instruments are checked last. No response does not prove an address is free.
+
+This repository supplies beta updates through the normal app update mechanism. The latest formal stable release remains [v3.0.0](https://github.com/astroctrl-dev/ha-mbus-energy-public/releases/tag/v3.0.0). Back up before updating. Actual hardware and Home Assistant acceptance of this beta remain pending.
+
 ## Stable v3.0.0
 
 - Primary-address discovery, optional Fast scan and read-only destination checks.
