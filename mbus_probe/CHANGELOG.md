@@ -1,3 +1,9 @@
+## v3.1.0-beta.2
+
+- Restore the last completed full address map after restart as explicitly historical evidence, with timestamp and search mode. Enabled outlines still reflect the current registry.
+- Store only address classifications in a separate optional local cache; no meter identifiers, candidates or resumable job state are restored. Cache writes are outside operational locks. No changes to scan protocol, bus guards, registry or polling.
+- Invalid or unavailable cache data is ignored. A restart before a cache write completes may retain the previous saved result. Physical restart acceptance of this change remains pending.
+
 ## v3.1.0-beta.1
 
 - Unify instrument discovery and primary-address visualization in a single read-only search, with Standard and Fast scan, Stop and Resume, and final checks of registered instruments.

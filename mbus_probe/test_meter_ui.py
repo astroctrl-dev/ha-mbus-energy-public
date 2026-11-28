@@ -291,7 +291,7 @@ for(const row of [undefined,{status:'occupied',verified_meter_id:'01234567'},
         self.assertEqual(result.returncode,0,result.stderr)
         self.assertIn("markEnabled(cell,registered.length>0)",page)
         self.assertIn("markEnabled(header,enabled)",page)
-        self.assertIn("JSON.stringify([rows,Array.from(commonSelected.entries())])",page)
+        self.assertIn("JSON.stringify([rows,!!historical,Array.from(commonSelected.entries())])",page)
         self.assertIn("updateCommonSelected(state.selected)",page)
         self.assertIn('border:3px solid #166534',page)
 
@@ -366,6 +366,19 @@ assert.equal(grid()[0].style.backgroundColor,'#f1f5f9');
 assert.equal(header.style.backgroundColor,'#f1f5f9');
 assert.equal(grid()[0].style.border,'3px solid #166534');
 assert.match(grid()[0].title,/01234567, 23456789/);
+addressJob={status:'idle',total:0,results:[],historical_scan:{completed_at:'2026-01-01T00:00:00Z',fast:true,results:[{address:0,status:'occupied',identified:true},{address:1,status:'no_response'}]}};
+renderCommonDiscovery(addressJob);
+styleCommonMeterHeader(header,selected,true);
+assert.equal(grid()[0].style.backgroundColor,'#bfdbfe');
+assert.equal(header.style.backgroundColor,'#bfdbfe');
+assert.equal(grid()[0].style.border,'3px solid #166534');
+assert.equal(grid()[1].style.backgroundColor,'#dcfce7');
+assert.match(document.getElementById('common-progress').textContent,/historical, not live/);
+assert.equal(document.getElementById('common-resume').disabled,true);
+assert.equal(document.getElementById('common-stop').disabled,true);
+addressJob={...addressJob,status:'running',total:251,meter_id:null,results:[]};
+renderCommonDiscovery(addressJob);
+assert.equal(grid()[0].style.backgroundColor,'#f1f5f9');
 """
         result=subprocess.run(["node","-"],input=prelude+js+checks,text=True,capture_output=True,timeout=10)
         self.assertEqual(result.returncode,0,result.stderr)
