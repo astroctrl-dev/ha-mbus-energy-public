@@ -2,9 +2,17 @@
 import threading
 import logging
 import uuid
+import json
+import os
+import stat
+from datetime import datetime, timezone
+from pathlib import Path
 from search_test_reservation import SearchTestReservation
 from address_search import search_addresses, adaptive_search, verify_destination, verify_known_addresses
 from address_policy import validate_address
+
+
+_MAX_HISTORY_BYTES = 256 * 1024
 
 
 class AddressSearchJob:
@@ -20,6 +28,83 @@ class AddressSearchJob:
         self._range = None
         self._fast_checkpoint = {}
         self.state = {"status": "idle", "meter_id": None, "results": [], "total": 0}
+        path = getattr(registry, "path", None)
+        self._history_path = Path(path).with_name("last-discovery.json") if isinstance(path, (str, Path)) else None
+        self._history_lock = threading.Lock()
+        self._history_generation = 0
+        self._history_saved = threading.Event()
+        self._history_saved.set()
+        self._historical = self._load_history()
+
+    def _load_history(self):
+        if self._history_path is None:
+            return None
+        try:
+            # Open nonblocking and reject special files before reading.
+            fd = os.open(self._history_path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+            with os.fdopen(fd, "rb") as stream:
+                info = os.fstat(stream.fileno())
+                if not stat.S_ISREG(info.st_mode) or info.st_size > _MAX_HISTORY_BYTES:
+                    raise ValueError("invalid discovery history file")
+                raw = stream.read(_MAX_HISTORY_BYTES + 1)
+            if len(raw) > _MAX_HISTORY_BYTES:
+                raise ValueError("oversized discovery history")
+            data = json.loads(raw.decode("utf-8"))
+            if data.get("schema") != 1 or type(data.get("fast")) is not bool:
+                raise ValueError("invalid discovery history")
+            stamp = datetime.fromisoformat(data["completed_at"])
+            if stamp.tzinfo is None:
+                raise ValueError("missing timezone")
+            rows = data["results"]
+            allowed = {"occupied", "no_response", "occupied_multiple", "current_address_conflict", "ambiguous", "failed", "recheck_required"}
+            if len(rows) != 251 or any(type(row["address"]) is not int or row["status"] not in allowed or type(row["identified"]) is not bool or type(row["registered_conflict"]) is not bool or type(row["identity_conflict"]) is not bool for row in rows) or {row["address"] for row in rows} != set(range(251)):
+                raise ValueError("invalid discovery rows")
+            return {"completed_at": data["completed_at"], "fast": data["fast"],
+                    "results": [{k: row[k] for k in ("address", "status", "identified", "registered_conflict", "identity_conflict")} for row in rows]}
+        except FileNotFoundError:
+            return None
+        except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError):
+            logging.getLogger(__name__).warning("Ignoring invalid saved discovery history")
+            return None
+
+    def _history_snapshot(self):
+        if self._history_path is None:
+            return
+        rows = [{"address": r["address"], "status": r["status"],
+                 "identified": bool(r.get("instrument") or r.get("verified_meter_id")),
+                 "registered_conflict": bool(r.get("registered_conflict")),
+                 "identity_conflict": bool(r.get("identity_conflict"))} for r in self.state["results"]]
+        if len(rows) != 251 or {r["address"] for r in rows} != set(range(251)):
+            return
+        return {"schema": 1, "completed_at": datetime.now(timezone.utc).isoformat(), "fast": self.state.get("fast", False), "results": rows}
+
+    def _save_history(self, generation, data):
+        # Cache writes never hold the bus, registry or job lock. Serialize
+        # writes so an older worker cannot overwrite a newer completed scan.
+        with self._history_lock:
+            if generation != self._history_generation:
+                return
+            try:
+                self._write_history(data)
+            finally:
+                if generation == self._history_generation:
+                    self._history_saved.set()
+
+    def _write_history(self, data):
+        tmp = self._history_path.with_suffix(".tmp")
+        try:
+            with tmp.open("w", encoding="utf-8") as stream:
+                json.dump(data, stream)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(tmp, self._history_path)
+            fd = os.open(self._history_path.parent, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+        except OSError:
+            logging.getLogger(__name__).warning("Unable to save discovery history")
 
     def busy(self):
         with self.lock:
@@ -127,6 +212,8 @@ class AddressSearchJob:
         with self.lock:
             state = dict(self.state, results=[dict(r) for r in self.state["results"]])
             context, bounds = self._context, self._range
+            if self._historical is not None:
+                state["historical_scan"] = dict(self._historical, results=[dict(r) for r in self._historical["results"]])
         state["test_reservation"] = self.test_reservation.snapshot()
         state["can_resume"] = False
         if state.get("scan_guard") and hasattr(self.transport,"remaining_guard"):
@@ -315,6 +402,7 @@ class AddressSearchJob:
                     self.state["scan_guard"]=True
             except Exception:
                 status="failed"
+        saved_history = None
         with self.registry.lock, self.lock:
             self.state["status"] = status if self._context == dict(self.registry.selected) else "invalidated"
             if meter_id is None and hasattr(self.registry, "publish_common_discovery"):
@@ -325,3 +413,12 @@ class AddressSearchJob:
                                                        prior=evidence)
             if self.state["status"]=="completed":
                 self.state["phase"]="done"
+                if meter_id is None and self._range == (0, 250) and not self.state.get("test"):
+                    data = self._history_snapshot()
+                    if data is not None:
+                        self._history_generation += 1
+                        self._history_saved.clear()
+                        self._historical = {k: v for k, v in data.items() if k != "schema"}
+                        saved_history = (self._history_generation, data)
+        if saved_history is not None:
+            self._save_history(*saved_history)
