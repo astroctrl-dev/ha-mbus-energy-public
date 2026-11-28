@@ -15,9 +15,9 @@ Read Landis+Gyr T230 over wired M-Bus, expose measurements via MQTT Discovery, a
 3. Save and start, open the web UI and discover meters (**New search**). Add (**Add**) a verified result. Meter ID and primary address appear locally. The app supports English, Norwegian Bokmål, Norwegian Nynorsk and German.
 4. Verify the seven measurement sensors and diagnostics under **Settings → Devices & services → MQTT**. Save and restart after configuration changes.
 
-## Instrument discovery (3.1.0-beta.2)
+## Instrument discovery (3.1.0)
 
-This controlled beta uses a common read-only search for primary addresses 000–250. Standard search is the default; optional Fast scan uses bounded response windows and conservative rechecks. Registered instruments are checked last. Stop and Resume preserve unfinished search progress within the current app session when the registry context is unchanged.
+This release uses a common read-only search for primary addresses 000–250. Standard search is the default; optional Fast scan uses bounded response windows and conservative rechecks. Registered instruments are checked last. Stop and Resume preserve unfinished search progress within the current app session when the registry context is unchanged.
 
 The map and instrument headers share the same status colors: blue for identified replies, light green for no response, yellow for occupied or confirmed conflicting evidence, red for unresolved or failed observations, and grey for unchecked addresses. A dark green outline independently identifies enabled instruments. Silence does not prove that an address is free, and a single valid reply does not prove physical exclusivity. Add is available only for supported, unambiguous candidates after a completed search. Remove may require a fresh search before re-adding a previously registered instrument. The map shows last-scan evidence, not continuous bus monitoring. The last completed full search is saved locally as a display-only cache and restored after restart with its timestamp and search mode. Historical results cannot be used to Add or Resume; perform a new search. Cache write failure does not block normal operation. An immediate restart before the cache write completes may retain the previous saved result.
 
@@ -39,7 +39,7 @@ Extended archive retrieval can be stopped at a safe transaction boundary and res
 
 ## Updates and rollback
 
-Version 3.1.0-beta.1 retains the app slug, existing entity identifiers and stored measurement/history formats. Back up before upgrading, especially from experimental 3.0.0 betas. The application now coordinates M-Bus transmissions using a shared timing gate and skips missed polling slots. Back up app data and settings, update through Settings → Apps, and verify meter selection, MQTT entities and fresh readings. On failure, preserve the data and diagnostic evidence. Do not downgrade or restore an older backup while a diagnostic or address transaction is unresolved. For other failures, stop the app and restore the known-good stable v3.0.0 and corresponding backup only after verifying that no safety state is pending. Never run two copies against the same adapter and MQTT identities.
+Version 3.1.0 retains the app slug, existing entity identifiers and stored measurement/history formats. Back up before upgrading, especially from experimental 3.0.0 betas. The application now coordinates M-Bus transmissions using a shared timing gate and skips missed polling slots. Back up app data and settings, update through Settings → Apps, and verify meter selection, MQTT entities and fresh readings. On failure, preserve the data and diagnostic evidence. Do not downgrade or restore an older backup while a diagnostic or address transaction is unresolved. For other failures, stop the app and restore the known-good stable v3.0.0 and corresponding backup only after verifying that no safety state is pending. Never run two copies against the same adapter and MQTT identities.
 
 ## Clock synchronization
 

@@ -1,3 +1,10 @@
+## v3.1.0
+
+- Consolidate standard and fast read-only instrument discovery, address visualization, enabled outlines, conflict screening and recovery-only diagnostics from the 3.1.0 betas.
+- Restore the last completed address map after restart as historical display-only evidence. Cache failure does not block ordinary operation; an immediate restart before cache commit may show the previous result.
+- No runtime changes from beta.2. The beta.2 application passed 620 automated development tests and independent review; single-meter operator acceptance was reported, including ordinary readings. Individual incremental restart checkpoints were not separately recorded. Physical multi-meter collision behavior remains unverified.
+- Existing app name, slug, measurement and history formats remain unchanged; no configuration migration required. Back up before upgrading. For rollback use v3.0.0 and corresponding backup only with no unresolved safety state.
+
 ## v3.1.0-beta.2
 
 - Restore the last completed full address map after restart as explicitly historical evidence, with timestamp and search mode. Enabled outlines still reflect the current registry.
