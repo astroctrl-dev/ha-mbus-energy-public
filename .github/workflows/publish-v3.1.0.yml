@@ -1,0 +1,37 @@
+name: Publish stable v3.1.0
+on:
+  push:
+    branches: [release-automation/v3.1.0]
+    paths: ['.github/workflows/publish-v3.1.0.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TARGET: 7182aef849d6415b44d8f9021607dfa878288d35
+    steps:
+      - name: Verify exact signed and validated target
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GH_REPO/branches/main" --jq .commit.sha)" = "$TARGET"
+          test "$(gh api "repos/$GH_REPO/commits/$TARGET" --jq .commit.verification.verified)" = true
+          test "$(gh api "repos/$GH_REPO/actions/runs/46180607798" --jq '.head_sha + ":" + .conclusion')" = "$TARGET:success"
+          gh api "repos/$GH_REPO/contents/mbus_probe/config.yaml?ref=$TARGET" --jq .content | base64 -d | grep -Fx 'version: "3.1.0"'
+      - name: Publish exact stable commit
+        run: |
+          set -euo pipefail
+          gh release create v3.1.0 --target "$TARGET" --title "M-Bus v3.1.0" --latest --notes-file - <<'NOTES'
+          Stable release of the independently reviewed beta.2 runtime.
+
+          - Unified read-only standard and fast discovery, address map and enabled-instrument outline.
+          - Persistent historical address map with timestamp; historical results cannot authorize Add or Resume.
+          - Recovery-only diagnostics; physical primary-address mutation remains disabled.
+
+          Validation: 620 automated development tests passed for beta.2; final private and public CI and post-merge validation passed. The published commit is GitHub Verified. Single-meter operator acceptance was reported; individual restart checkpoints and physical multi-meter collision behavior were not separately verified. Cache writes may not complete before an immediate restart.
+
+          Existing app slug, entity identifiers and measurement/history formats remain unchanged; no configuration migration is required. Back up before upgrading via the normal app update mechanism. Rollback to v3.0.0 with its corresponding backup is permitted only if no safety state is unresolved.
+          NOTES
